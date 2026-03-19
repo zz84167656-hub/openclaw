@@ -235,12 +235,14 @@ export function createChatRunState(): ChatRunState {
   };
 }
 
-export type ToolEventRecipientRegistry = {
+export type EventRecipientRegistry = {
   add: (runId: string, connId: string) => void;
   get: (runId: string) => ReadonlySet<string> | undefined;
   markFinal: (runId: string) => void;
 };
 
+export type ToolEventRecipientRegistry = EventRecipientRegistry;
+/** @deprecated Use EventRecipientRegistry */
 export type SessionEventSubscriberRegistry = {
   subscribe: (connId: string) => void;
   unsubscribe: (connId: string) => void;
@@ -448,6 +450,7 @@ export type AgentEventHandlerOptions = {
   chatRunState: ChatRunState;
   resolveSessionKeyForRun: (runId: string) => string | undefined;
   clearAgentRunContext: (runId: string) => void;
+  thinkingEventRecipients: EventRecipientRegistry;
   toolEventRecipients: ToolEventRecipientRegistry;
   sessionEventSubscribers: SessionEventSubscriberRegistry;
 };
@@ -461,6 +464,7 @@ export function createAgentEventHandler({
   resolveSessionKeyForRun,
   clearAgentRunContext,
   toolEventRecipients,
+  thinkingEventRecipients,
   sessionEventSubscribers,
 }: AgentEventHandlerOptions) {
   const buildSessionEventSnapshot = (sessionKey: string, evt?: AgentEventPayload) => {
@@ -724,6 +728,7 @@ export function createAgentEventHandler({
       });
     }
     agentRunSeq.set(evt.runId, evt.seq);
+    const isThinkingEvent = evt.stream === "thinking";
     if (isToolEvent) {
       const toolPhase = typeof evt.data?.phase === "string" ? evt.data.phase : "";
       // Flush pending assistant text before tool-start events so clients can
@@ -749,6 +754,14 @@ export function createAgentEventHandler({
         if (sessionSubscribers.size > 0) {
           broadcastToConnIds("session.tool", toolPayload, sessionSubscribers, { dropIfSlow: true });
         }
+      }
+    } else if (isThinkingEvent) {
+      // Only send thinking events to clients that registered for thinking-events capability.
+      // dropIfSlow prevents token-by-token reasoning frames from closing the connection
+      // of a UI on a slow link or backgrounded tab.
+      const recipients = thinkingEventRecipients.get(evt.runId);
+      if (recipients && recipients.size > 0) {
+        broadcastToConnIds("agent", agentPayload, recipients, { dropIfSlow: true });
       }
     } else {
       broadcast("agent", agentPayload);
@@ -807,6 +820,7 @@ export function createAgentEventHandler({
 
     if (lifecyclePhase === "end" || lifecyclePhase === "error") {
       toolEventRecipients.markFinal(evt.runId);
+      thinkingEventRecipients.markFinal(evt.runId);
       clearAgentRunContext(evt.runId);
       agentRunSeq.delete(evt.runId);
       agentRunSeq.delete(clientRunId);
