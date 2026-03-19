@@ -109,12 +109,13 @@ export {
   collectStatusIssuesFromLastError,
 } from "./status-helpers.js";
 
-const matrixSetup = createOptionalChannelSetupSurface({
+// Note: createOptionalChannelSetupSurface is called but its result
+// (matrixSetupWizard and matrixSetupAdapter) is intentionally not exported
+// to avoid circular extension dependencies. These setup functions are used
+// internally by the matrix plugin but should not be part of the plugin-sdk surface.
+void createOptionalChannelSetupSurface({
   channel: "matrix",
   label: "Matrix",
   npmSpec: "@openclaw/matrix",
   docsPath: "/channels/matrix",
 });
-
-export const matrixSetupWizard = matrixSetup.setupWizard;
-export const matrixSetupAdapter = matrixSetup.setupAdapter;
